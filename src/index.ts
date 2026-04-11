@@ -9,6 +9,7 @@ class TrelloServer {
   private server: McpServer;
   private trelloClient: TrelloClient;
   private healthEndpoints: TrelloHealthEndpoints;
+  private enabledTools: Set<string> | null;
 
   constructor() {
     const apiKey = process.env.TRELLO_API_KEY;
@@ -18,6 +19,14 @@ class TrelloServer {
     if (!apiKey || !token) {
       throw new Error('TRELLO_API_KEY and TRELLO_TOKEN environment variables are required');
     }
+
+    // Parse TRELLO_ENABLED_TOOLS env var to filter which tools are registered.
+    // If not set, all tools are registered (default behavior).
+    // Example: TRELLO_ENABLED_TOOLS="get_lists,get_card,move_card"
+    const enabledToolsEnv = process.env.TRELLO_ENABLED_TOOLS;
+    this.enabledTools = enabledToolsEnv
+      ? new Set(enabledToolsEnv.split(',').map(t => t.trim()))
+      : null;
 
     this.trelloClient = new TrelloClient({
       apiKey,
@@ -32,6 +41,16 @@ class TrelloServer {
       name: 'trello-server',
       version: '1.0.0',
     });
+
+    // Wrap registerTool to filter by TRELLO_ENABLED_TOOLS
+    if (this.enabledTools) {
+      const originalRegisterTool = this.server.registerTool.bind(this.server);
+      const allowedTools = this.enabledTools;
+      this.server.registerTool = (name: string, ...args: unknown[]) => {
+        if (!allowedTools.has(name)) return;
+        return (originalRegisterTool as Function)(name, ...args);
+      };
+    }
 
     this.setupTools();
     this.setupHealthEndpoints();
@@ -160,6 +179,12 @@ class TrelloServer {
             .array(z.string())
             .optional()
             .describe('Array of label IDs to apply to the card'),
+          position: z
+            .union([z.enum(['top', 'bottom']), z.number()])
+            .optional()
+            .describe(
+              'Position in the target list: "top", "bottom", or a positive number (default: "top")'
+            ),
         },
       },
       async args => {
@@ -253,11 +278,15 @@ class TrelloServer {
             ),
           cardId: z.string().describe('ID of the card to move'),
           listId: z.string().describe('ID of the target list'),
+          position: z
+            .union([z.enum(['top', 'bottom']), z.number()])
+            .optional()
+            .describe('Position in the target list: "top", "bottom", or a positive number'),
         },
       },
-      async ({ boardId, cardId, listId }) => {
+      async ({ boardId, cardId, listId, position }) => {
         try {
-          const card = await this.trelloClient.moveCard(boardId, cardId, listId);
+          const card = await this.trelloClient.moveCard(boardId, cardId, listId, position);
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(card, null, 2) }],
           };
@@ -437,7 +466,8 @@ class TrelloServer {
       'attach_image_data_to_card',
       {
         title: 'Attach Image Data to Card',
-        description: 'Attach an image to a card from base64 data or data URL (for screenshot uploads)',
+        description:
+          'Attach an image to a card from base64 data or data URL (for screenshot uploads)',
         inputSchema: {
           boardId: z
             .string()
@@ -446,11 +476,10 @@ class TrelloServer {
               'ID of the Trello board where the card exists (uses default if not provided)'
             ),
           cardId: z.string().describe('ID of the card to attach the image to'),
-          imageData: z.string().describe('Base64 encoded image data or data URL (e.g., data:image/png;base64,...)'),
-          name: z
+          imageData: z
             .string()
-            .optional()
-            .describe('Optional name for the attachment'),
+            .describe('Base64 encoded image data or data URL (e.g., data:image/png;base64,...)'),
+          name: z.string().optional().describe('Optional name for the attachment'),
           mimeType: z
             .string()
             .optional()
@@ -832,7 +861,9 @@ class TrelloServer {
           cardId: z
             .string()
             .optional()
-            .describe('ID of the card to scope checklist search to (recommended to avoid ambiguity)'),
+            .describe(
+              'ID of the card to scope checklist search to (recommended to avoid ambiguity)'
+            ),
           boardId: z
             .string()
             .optional()
@@ -862,7 +893,9 @@ class TrelloServer {
           cardId: z
             .string()
             .optional()
-            .describe('ID of the card to scope checklist search to (recommended to avoid ambiguity)'),
+            .describe(
+              'ID of the card to scope checklist search to (recommended to avoid ambiguity)'
+            ),
           boardId: z
             .string()
             .optional()
@@ -871,7 +904,12 @@ class TrelloServer {
       },
       async ({ text, checkListName, cardId, boardId }) => {
         try {
-          const item = await this.trelloClient.addChecklistItem(text, checkListName, cardId, boardId);
+          const item = await this.trelloClient.addChecklistItem(
+            text,
+            checkListName,
+            cardId,
+            boardId
+          );
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(item, null, 2) }],
           };
@@ -891,7 +929,9 @@ class TrelloServer {
           cardId: z
             .string()
             .optional()
-            .describe('ID of the card to scope checklist search to (recommended to avoid ambiguity)'),
+            .describe(
+              'ID of the card to scope checklist search to (recommended to avoid ambiguity)'
+            ),
           boardId: z
             .string()
             .optional()
@@ -923,7 +963,9 @@ class TrelloServer {
           cardId: z
             .string()
             .optional()
-            .describe('ID of the card to scope checklist search to (recommended to avoid ambiguity)'),
+            .describe(
+              'ID of the card to scope checklist search to (recommended to avoid ambiguity)'
+            ),
           boardId: z
             .string()
             .optional()
@@ -952,7 +994,9 @@ class TrelloServer {
           cardId: z
             .string()
             .optional()
-            .describe('ID of the card to scope checklist search to (recommended to avoid ambiguity)'),
+            .describe(
+              'ID of the card to scope checklist search to (recommended to avoid ambiguity)'
+            ),
           boardId: z
             .string()
             .optional()
@@ -981,20 +1025,89 @@ class TrelloServer {
       'update_checklist_item',
       {
         title: 'Update Checklist Item',
-        description: 'Update a checklist item state (mark as complete or incomplete)',
+        description: 'Update a checklist item state (complete/incomplete) and/or text',
         inputSchema: {
           cardId: z.string().describe('ID of the card containing the checklist item'),
           checkItemId: z.string().describe('ID of the checklist item to update'),
           state: z
             .enum(['complete', 'incomplete'])
+            .optional()
             .describe('New state for the checklist item'),
+          name: z.string().optional().describe('New text for the checklist item'),
         },
       },
-      async ({ cardId, checkItemId, state }) => {
+      async ({ cardId, checkItemId, state, name }) => {
         try {
-          const item = await this.trelloClient.updateChecklistItem(cardId, checkItemId, state);
+          const updates: { state?: 'complete' | 'incomplete'; name?: string } = {};
+          if (state) updates.state = state;
+          if (name) updates.name = name;
+          const item = await this.trelloClient.updateChecklistItem(cardId, checkItemId, updates);
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(item, null, 2) }],
+          };
+        } catch (error) {
+          return this.handleError(error);
+        }
+      }
+    );
+
+    this.server.registerTool(
+      'delete_checklist_item',
+      {
+        title: 'Delete Checklist Item',
+        description: 'Delete a checklist item from a checklist',
+        inputSchema: {
+          cardId: z.string().describe('ID of the card containing the checklist item'),
+          checkItemId: z.string().describe('ID of the checklist item to delete'),
+          checklistName: z.string().describe('Name of the checklist containing the item'),
+        },
+      },
+      async ({ cardId, checkItemId, checklistName }) => {
+        try {
+          // Look up the checklist ID from the name
+          const checklist = await this.trelloClient.getChecklistByName(checklistName, cardId);
+          if (!checklist) {
+            return {
+              content: [{ type: 'text' as const, text: `Checklist "${checklistName}" not found` }],
+              isError: true,
+            };
+          }
+          await this.trelloClient.deleteChecklistItem(checklist.id, checkItemId);
+          return {
+            content: [
+              { type: 'text' as const, text: `Successfully deleted checklist item ${checkItemId}` },
+            ],
+          };
+        } catch (error) {
+          return this.handleError(error);
+        }
+      }
+    );
+
+    this.server.registerTool(
+      'delete_checklist',
+      {
+        title: 'Delete Checklist',
+        description: 'Delete an entire checklist from a card',
+        inputSchema: {
+          cardId: z.string().describe('ID of the card containing the checklist'),
+          checklistName: z.string().describe('Name of the checklist to delete'),
+        },
+      },
+      async ({ cardId, checklistName }) => {
+        try {
+          const checklist = await this.trelloClient.getChecklistByName(checklistName, cardId);
+          if (!checklist) {
+            return {
+              content: [{ type: 'text' as const, text: `Checklist "${checklistName}" not found` }],
+              isError: true,
+            };
+          }
+          await this.trelloClient.deleteChecklist(checklist.id);
+          return {
+            content: [
+              { type: 'text' as const, text: `Successfully deleted checklist "${checklistName}"` },
+            ],
           };
         } catch (error) {
           return this.handleError(error);

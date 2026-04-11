@@ -297,6 +297,7 @@ export class TrelloClient {
       dueDate?: string;
       start?: string;
       labels?: string[];
+      position?: 'top' | 'bottom' | number;
     }
   ): Promise<TrelloCard> {
     return this.handleRequest(async () => {
@@ -307,6 +308,7 @@ export class TrelloClient {
         due: params.dueDate,
         start: params.start,
         idLabels: params.labels,
+        pos: params.position ?? 'top',
       });
       return response.data;
     });
@@ -346,12 +348,18 @@ export class TrelloClient {
     });
   }
 
-  async moveCard(boardId: string | undefined, cardId: string, listId: string): Promise<TrelloCard> {
-    const effectiveBoardId = boardId || this.defaultBoardId;
+  async moveCard(
+    boardId: string | undefined,
+    cardId: string,
+    listId: string,
+    position?: 'top' | 'bottom' | number
+  ): Promise<TrelloCard> {
+    const effectiveBoardId = boardId || this.activeConfig.boardId || this.defaultBoardId;
     return this.handleRequest(async () => {
       const response = await this.axiosInstance.put(`/cards/${cardId}`, {
         idList: listId,
         ...(effectiveBoardId && { idBoard: effectiveBoardId }),
+        ...(position !== undefined && { pos: position }),
       });
       return response.data;
     });
@@ -594,20 +602,27 @@ export class TrelloClient {
   }
 
   // Checklist methods
-  async getChecklistItems(name: string, cardId?: string, boardId?: string): Promise<CheckListItem[]> {
+  async getChecklistItems(
+    name: string,
+    cardId?: string,
+    boardId?: string
+  ): Promise<CheckListItem[]> {
     let checklists: TrelloChecklist[];
 
     if (cardId) {
       // Get checklists from the specific card
       const cardResponse = await this.axiosInstance.get<EnhancedTrelloCard>(`/cards/${cardId}`, {
-        params: { checklists: 'all' }
+        params: { checklists: 'all' },
       });
       checklists = cardResponse.data.checklists || [];
     } else {
       // Fall back to board-level search
       const effectiveBoardId = boardId || this.activeConfig.boardId;
       if (!effectiveBoardId) {
-        throw new McpError(ErrorCode.InvalidParams, 'No board ID or card ID provided and no active board set');
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'No board ID or card ID provided and no active board set'
+        );
       }
 
       const response = await this.axiosInstance.get<TrelloChecklist[]>(
@@ -641,14 +656,17 @@ export class TrelloClient {
     if (cardId) {
       // Get checklists from the specific card
       const cardResponse = await this.axiosInstance.get<EnhancedTrelloCard>(`/cards/${cardId}`, {
-        params: { checklists: 'all' }
+        params: { checklists: 'all' },
       });
       checklists = cardResponse.data.checklists || [];
     } else {
       // Fall back to board-level search
       const effectiveBoardId = boardId || this.activeConfig.boardId;
       if (!effectiveBoardId) {
-        throw new McpError(ErrorCode.InvalidParams, 'No board ID or card ID provided and no active board set');
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'No board ID or card ID provided and no active board set'
+        );
       }
 
       const checklistsResponse = await this.axiosInstance.get<TrelloChecklist[]>(
@@ -662,7 +680,10 @@ export class TrelloClient {
     );
 
     if (!targetChecklist) {
-      throw new McpError(ErrorCode.InvalidParams, `Checklist "${checkListName}" not found${cardId ? ' on card' : ' on board'}`);
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Checklist "${checkListName}" not found${cardId ? ' on card' : ' on board'}`
+      );
     }
 
     // Add the check item to the checklist
@@ -686,14 +707,17 @@ export class TrelloClient {
     if (cardId) {
       // Get checklists from the specific card
       const cardResponse = await this.axiosInstance.get<EnhancedTrelloCard>(`/cards/${cardId}`, {
-        params: { checklists: 'all' }
+        params: { checklists: 'all' },
       });
       checklists = cardResponse.data.checklists || [];
     } else {
       // Fall back to board-level search
       const effectiveBoardId = boardId || this.activeConfig.boardId;
       if (!effectiveBoardId) {
-        throw new McpError(ErrorCode.InvalidParams, 'No board ID or card ID provided and no active board set');
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'No board ID or card ID provided and no active board set'
+        );
       }
 
       const response = await this.axiosInstance.get<TrelloChecklist[]>(
@@ -724,24 +748,33 @@ export class TrelloClient {
     if (!cardId) {
       throw new McpError(ErrorCode.InvalidParams, 'No card ID provided and no active card set');
     }
-    const response = await this.axiosInstance.post<TrelloChecklist>(`/cards/${cardId}/checklists`, { name });
+    const response = await this.axiosInstance.post<TrelloChecklist>(`/cards/${cardId}/checklists`, {
+      name,
+    });
     return response.data;
   }
 
-  async getChecklistByName(name: string, cardId?: string, boardId?: string): Promise<CheckList | null> {
+  async getChecklistByName(
+    name: string,
+    cardId?: string,
+    boardId?: string
+  ): Promise<CheckList | null> {
     let checklists: TrelloChecklist[];
 
     if (cardId) {
       // Get checklists from the specific card
       const cardResponse = await this.axiosInstance.get<EnhancedTrelloCard>(`/cards/${cardId}`, {
-        params: { checklists: 'all' }
+        params: { checklists: 'all' },
       });
       checklists = cardResponse.data.checklists || [];
     } else {
       // Fall back to board-level search
       const effectiveBoardId = boardId || this.activeConfig.boardId;
       if (!effectiveBoardId) {
-        throw new McpError(ErrorCode.InvalidParams, 'No board ID or card ID provided and no active board set');
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'No board ID or card ID provided and no active board set'
+        );
       }
 
       const response = await this.axiosInstance.get<TrelloChecklist[]>(
@@ -762,21 +795,37 @@ export class TrelloClient {
   }
 
   /**
-   * Update a checklist item state (complete/incomplete)
+   * Update a checklist item (state and/or name)
    */
   async updateChecklistItem(
     cardId: string,
     checkItemId: string,
-    state: 'complete' | 'incomplete'
+    updates: { state?: 'complete' | 'incomplete'; name?: string }
   ): Promise<TrelloCheckItem> {
     return this.handleRequest(async () => {
       const response = await this.axiosInstance.put<TrelloCheckItem>(
         `/cards/${cardId}/checkItem/${checkItemId}`,
-        {
-          state,
-        }
+        updates
       );
       return response.data;
+    });
+  }
+
+  /**
+   * Delete a checklist item from a checklist
+   */
+  async deleteChecklistItem(checklistId: string, checkItemId: string): Promise<void> {
+    return this.handleRequest(async () => {
+      await this.axiosInstance.delete(`/checklists/${checklistId}/checkItems/${checkItemId}`);
+    });
+  }
+
+  /**
+   * Delete an entire checklist from a card
+   */
+  async deleteChecklist(checklistId: string): Promise<void> {
+    return this.handleRequest(async () => {
+      await this.axiosInstance.delete(`/checklists/${checklistId}`);
     });
   }
 
@@ -988,10 +1037,7 @@ export class TrelloClient {
     });
   }
 
-  async assignMemberToCard(
-    cardId: string,
-    memberId: string
-  ): Promise<TrelloCard> {
+  async assignMemberToCard(cardId: string, memberId: string): Promise<TrelloCard> {
     return this.handleRequest(async () => {
       const response = await this.axiosInstance.post(`/cards/${cardId}/idMembers`, {
         value: memberId,
@@ -1000,10 +1046,7 @@ export class TrelloClient {
     });
   }
 
-  async removeMemberFromCard(
-    cardId: string,
-    memberId: string
-  ): Promise<any[]> {
+  async removeMemberFromCard(cardId: string, memberId: string): Promise<any[]> {
     return this.handleRequest(async () => {
       const response = await this.axiosInstance.delete(`/cards/${cardId}/idMembers/${memberId}`);
       return response.data;
@@ -1046,11 +1089,7 @@ export class TrelloClient {
     });
   }
 
-  async updateLabel(
-    labelId: string,
-    name?: string,
-    color?: string
-  ): Promise<TrelloLabelDetails> {
+  async updateLabel(labelId: string, name?: string, color?: string): Promise<TrelloLabelDetails> {
     return this.handleRequest(async () => {
       const updateData: { name?: string; color?: string } = {};
       if (name !== undefined) updateData.name = name;
@@ -1069,11 +1108,7 @@ export class TrelloClient {
   }
 
   // Card history method
-  async getCardHistory(
-    cardId: string,
-    filter?: string,
-    limit?: number
-  ): Promise<TrelloAction[]> {
+  async getCardHistory(cardId: string, filter?: string, limit?: number): Promise<TrelloAction[]> {
     return this.handleRequest(async () => {
       const params: { filter?: string; limit?: number } = {};
       if (filter) params.filter = filter;
