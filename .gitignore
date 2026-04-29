@@ -21,6 +21,11 @@ dist/
 .env.local
 .env.*.local
 
+# npm auth token (publish.sh writes an ephemeral .npmrc with the literal
+# NPM_TOKEN; the trap deletes it on normal exit but a kill -9 mid-publish
+# would leave the token in the working tree. Never commit.)
+.npmrc
+
 # Operating System
 .DS_Store
 Thumbs.db
