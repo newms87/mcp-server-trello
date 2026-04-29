@@ -1,7 +1,7 @@
 {
   "name": "@thehammer/mcp-server-trello",
   "mcpName": "io.github.newms87/mcp-server-trello",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "An MCP server for Trello boards, powered by Bun for maximum performance. Fork of @delorenj/mcp-server-trello with custom additions.",
   "keywords": [
     "mcp",
