@@ -754,6 +754,37 @@ export class TrelloClient {
     return response.data;
   }
 
+  async createChecklistWithItems(
+    name: string,
+    cardId: string,
+    items: string[]
+  ): Promise<{ checklist: TrelloChecklist; items: TrelloCheckItem[] }> {
+    if (!cardId) {
+      throw new McpError(ErrorCode.InvalidParams, 'No card ID provided');
+    }
+    if (!Array.isArray(items)) {
+      throw new McpError(ErrorCode.InvalidParams, 'items must be an array of strings');
+    }
+
+    const checklistResponse = await this.axiosInstance.post<TrelloChecklist>(
+      `/cards/${cardId}/checklists`,
+      { name }
+    );
+    const checklist = checklistResponse.data;
+
+    const createdItems: TrelloCheckItem[] = [];
+    for (const itemText of items) {
+      if (typeof itemText !== 'string' || itemText.trim() === '') continue;
+      const itemResponse = await this.axiosInstance.post<TrelloCheckItem>(
+        `/checklists/${checklist.id}/checkItems`,
+        { name: itemText }
+      );
+      createdItems.push(itemResponse.data);
+    }
+
+    return { checklist, items: createdItems };
+  }
+
   async getChecklistByName(
     name: string,
     cardId?: string,

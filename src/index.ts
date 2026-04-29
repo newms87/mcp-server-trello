@@ -850,6 +850,32 @@ class TrelloServer {
       }
     );
 
+    this.server.registerTool(
+      'create_checklist_with_items',
+      {
+        title: 'Create Checklist With Items',
+        description:
+          'Create a new checklist on a card and populate it with multiple items in a single tool call. Items are added in the order provided.',
+        inputSchema: {
+          name: z.string().describe('Name of the checklist to create'),
+          cardId: z.string().describe('ID of the Trello card'),
+          items: z
+            .array(z.string())
+            .describe('Ordered list of checklist item texts to add after the checklist is created'),
+        },
+      },
+      async ({ name, cardId, items }) => {
+        try {
+          const result = await this.trelloClient.createChecklistWithItems(name, cardId, items);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+          };
+        } catch (error) {
+          return this.handleError(error);
+        }
+      }
+    );
+
     // Checklist tools
     this.server.registerTool(
       'get_checklist_items',
